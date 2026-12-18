@@ -19,7 +19,7 @@ Assumes this repo is cloned somewhere on your machine; replace
 ```bash
 # Example if using Claude Code
 cd <path-to-project>
-sbx run claude --kit <path-to-repo>/kits/node-postgres .
+sbx run claude --name <choose_name> --kit <path-to-repo>/kits/node-postgres .
 ```
 
 Any agent should work, e.g. `sbx run codex --kit <path-to-repo>/kits/node-postgres .`.
