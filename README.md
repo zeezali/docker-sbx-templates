@@ -10,7 +10,7 @@ Pick a coding agent, and then pass a kit's folder to `sbx run` from your project
 
 ```bash
 cd <path-to-project>
-sbx run claude --kit ~/docker-sbx-templates/kits/<kit-name> .
+sbx run claude --kit <path-to-repo>/docker-sbx-templates/kits/<kit-name> .
 ```
 
 Each kit's README has its own usage notes.
