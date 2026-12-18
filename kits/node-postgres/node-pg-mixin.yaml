@@ -1,0 +1,74 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: fnm + Node LTS + pnpm + PostgreSQL
+dockerfile: node-pg-mixin.dockerfile
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      # Package mirrors for the apt install below (Debian- and Ubuntu-based agents).
+      install:
+        allow:
+          - deb.debian.org
+          - security.debian.org
+          - archive.ubuntu.com
+          - security.ubuntu.com
+          - ports.ubuntu.com
+      runtime:
+        allow:
+          - nodejs.org
+          - registry.npmjs.org
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        # Runs once, when the sandbox is created, using the agent image's own
+        # apt. Only Postgres's own programs are used (not Debian's
+        # postgresql-common helpers, which some agent images don't ship), and
+        # the server runs as the agent user with its data in /opt/pgdata.
+        - description: Install PostgreSQL
+          user: "0"
+          command: |
+            set -eu
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends postgresql
+            rm -rf /var/lib/apt/lists/*
+            # Stable path for whichever major version apt installed.
+            pgdir="$(ls -d /usr/lib/postgresql/*/ | sort -V | tail -n 1)"
+            ln -sfn "${pgdir%/}" /opt/postgresql
+            install -d -o 1000 -g 1000 -m 0700 /opt/pgdata
+        - description: Create the agent database
+          user: "1000"
+          command: |
+            set -eu
+            bin=/opt/postgresql/bin
+            if [ ! -s /opt/pgdata/PG_VERSION ]; then
+              "$bin/initdb" -D /opt/pgdata -U agent --auth=trust -E UTF8
+              printf "unix_socket_directories = '/tmp'\nlisten_addresses = 'localhost'\n" \
+                >> /opt/pgdata/postgresql.conf
+            fi
+            "$bin/pg_ctl" -D /opt/pgdata status >/dev/null 2>&1 \
+              || "$bin/pg_ctl" -D /opt/pgdata -l /tmp/postgres.log -w start
+            "$bin/psql" -h /tmp -U agent -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='agent'" | grep -q 1 \
+              || "$bin/createdb" -h /tmp -U agent agent
+      startup:
+        # No systemd in sandboxes, so start Postgres on every boot.
+        - description: Start PostgreSQL
+          user: "1000"
+          command: >-
+            /opt/postgresql/bin/pg_ctl -D /opt/pgdata status >/dev/null 2>&1
+            || /opt/postgresql/bin/pg_ctl -D /opt/pgdata -l /tmp/postgres.log -w start
+
+  - type: com.docker.sandbox/agent-context@1
+    config:
+      content: |
+        Node.js (current LTS) is managed by fnm in /opt/fnm; pnpm is installed
+        globally. To switch Node versions, run `eval "$(fnm env)"` and then
+        `fnm install <version>` / `fnm use <version>`, or change the default
+        with `fnm default <version>`.
+        PostgreSQL runs locally as the agent user and starts with the sandbox.
+        `psql` connects as the `agent` superuser to the `agent` database with no
+        arguments (socket in /tmp), or use postgresql://agent@localhost/agent.
+        Data is in /opt/pgdata; the server log is /tmp/postgres.log.
